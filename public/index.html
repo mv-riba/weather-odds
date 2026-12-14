@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather Odds</title>
+<style>
+body{font:16px/1.4 system-ui,sans-serif;margin:0;color:#1d2340}
+#bg{position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;display:grid;grid-template-columns:repeat(4,1fr);z-index:-1}
+#bg div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;padding-bottom:5vh;padding-bottom:5lvh;box-sizing:border-box}
+#bg svg{width:100%;max-height:40vh;max-height:40lvh}
+main{max-width:420px;margin:auto;padding:16px 16px 200px}
+.panel,.card{background:#fffffff0;border-radius:20px;padding:16px;margin:12px 0;box-shadow:0 6px 24px #1d234030}
+h1{margin:0;font-size:32px}h2{margin:0}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:13px;margin:6px 0;border-radius:12px;border:2px solid #d5d9ee;background:#fff;color:#1d2340}
+button{border:0;color:#fff;font-weight:700;background:linear-gradient(90deg,#d6336c,#c2571a,#2b8a3e,#3b5bdb)}
+#matches button{margin:4px 0;background:#3b5bdb;text-align:left}
+#out:not(:empty){background:#fffffff0;border-radius:20px;padding:12px;margin:12px 0}
+.card{box-shadow:none}
+.card:nth-of-type(1){background:#fff3bf}.card:nth-of-type(2){background:#dbeafe}.card:nth-of-type(3){background:#ffe8cc}
+.big{font-size:44px;font-weight:800}
+small{opacity:.8}
+</style></head><body>
+<div id="bg" aria-hidden="true"></div>
+<main>
+<div class="panel"><h1>Weather Odds</h1>
+<p>What is the weather usually like on your day?</p>
+<form id="f">
+<input id="city" placeholder="City, e.g. Jyväskylä" required>
+<input id="date" type="date" required>
+<p id="hint" hidden>📅 Pick any date. Results update automatically.</p>
+<button id="go">Check the odds</button>
+</form>
+<div id="matches"></div></div>
+<div id="out" aria-live="polite"></div>
+<p class="panel"><small>Based on your exact date in each year from 1996 to 2025. This shows past frequency, not a forecast.<br>
+Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). City list by <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+// four seasons background
+(()=>{
+  const P=[[-32,-30],[-12,-55],[14,-62],[34,-28],[-45,-5],[0,-32],[22,-5],[-18,-8],[44,-50],[-38,-55]];
+  const dots=(c,r)=>P.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join('');
+  const at=(x,y,s)=>`<g transform="translate(${x} ${y})">${s}</g>`;
+  const trunk='<path d="M-6 90V10L-30-25M0 30 28-20M0 10V-45" stroke="#5b3a29" stroke-width="9" fill="none" stroke-linecap="round"/>';
+  $('bg').innerHTML=[
+    ['#bde8ff','#ffe3f1','#8fd66b',dots('#ff8fc0',11)],
+    ['#58c4ff','#fff3b0','#3fae4a',dots('#2e8b3d',22)],
+    ['#ffb46b','#ffe0a8','#c9772f',dots('#e4572e',13)+at(-30,-95,dots('#f2a007',5))],
+    ['#7f9cd6','#e6efff','#f7fbff',dots('#fff',7)+at(20,-100,dots('#fff',4))+at(-10,-120,dots('#fff',3))]
+  ].map(([a,b,g,crown])=>`<div style="background:linear-gradient(${a},${b} 85%,${g} 85%)"><svg viewBox="0 -30 130 250">${at(65,110,trunk+crown)}</svg></div>`).join('');
+})();
+
+function stats(daily,date){
+  const day=date.slice(4); // -MM-DD
+  const hi=[],lo=[];let n=0,wet=0,snow=0,sunny=0,sun=0;
+  daily.time.forEach((t,i)=>{
+    if(!t.endsWith(day))return;
+    const p=daily.precipitation_sum[i],a=daily.temperature_2m_max[i],b=daily.temperature_2m_min[i];
+    const sh=daily.sunshine_duration[i],light=daily.daylight_duration[i];
+    if(p==null||a==null||b==null||sh==null||light==null)return;
+    n++; if(p>=1)wet++; if(daily.snowfall_sum[i]>0)snow++; hi.push(a); lo.push(b);
+    sun+=sh; if(light>0&&sh>=light/2)sunny++;
+  });
+  const avg=x=>Math.round(x.reduce((t,v)=>t+v,0)/x.length);
+  return n?{n,wet:Math.round(100*wet/n),snow:Math.round(100*snow/n),
+    sunny:Math.round(100*sunny/n),sunHours:Math.round(sun/n/360)/10,hi:avg(hi),lo:avg(lo)}:null;
+}
+async function getJSON(u){
+  let r;
+  try{r=await fetch(u)}catch(e){throw new Error('Could not connect to the weather service. A file preview may block this: try opening the page in a web browser.')}
+  if(r.status===429)throw new Error('Free data limit reached. Try again later.');
+  if(!r.ok)throw new Error('Could not load weather data.');
+  return r.json();
+}
+const mem={};
+// history saved with the site
+const SAVED=[['botosani',47.75,26.67],['london',51.51,-0.13],['riga',56.95,24.11],['berlin',52.52,13.41],['helsinki',60.17,24.94],['bucharest',44.43,26.1],['jyvaskyla',62.24,25.75]];
+async function history(c){
+  const key='wx2:'+c.id;
+  if(mem[key])return mem[key];
+  const hit=SAVED.find(x=>Math.abs(x[1]-c.latitude)<0.15&&Math.abs(x[2]-c.longitude)<0.15);
+  if(hit){try{const r=await fetch('data/'+hit[0]+'.json');if(r.ok)return mem[key]=await r.json()}catch(e){}}
+  try{const s=localStorage.getItem(key);if(s)return mem[key]=JSON.parse(s)}catch(e){}
+  const j=await getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${c.latitude}&longitude=${c.longitude}&start_date=1996-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,sunshine_duration,daylight_duration&timezone=auto`);
+  try{localStorage.setItem(key,JSON.stringify(j.daily))}catch(e){
+    try{Object.keys(localStorage).filter(k=>k.startsWith('wx')&&k!=='wx-city').forEach(k=>localStorage.removeItem(k));localStorage.setItem(key,JSON.stringify(j.daily))}catch(e2){}
+  }
+  return mem[key]=j.daily;
+}
+let run=0,chosen=null;
+// results prepared by the daily script
+let index;
+async function prepared(c,date){
+  try{
+    index=index||fetch('cities/index.json').then(r=>r.ok?r.json():[]);
+    const dist=x=>Math.hypot(x.lat-c.latitude,x.lon-c.longitude);
+    const hit=(await index).filter(x=>dist(x)<0.1).sort((a,b)=>dist(a)-dist(b))[0];
+    if(!hit)return null;
+    const r=await fetch('cities/stats/'+hit.id+'.json');
+    const v=r.ok&&(await r.json())[date.slice(5)];
+    return v?{n:v[0],sunny:v[1],sunHours:v[2],wet:v[3],snow:v[4],hi:v[5],lo:v[6]}:null;
+  }catch(e){return null}
+}
+const label=c=>[c.name,c.admin1,c.country].filter(Boolean).join(', ');
+function sync(){
+  const ready=!!chosen&&$('city').value===label(chosen);
+  $('go').hidden=ready;$('hint').hidden=!ready;
+}
+function choose(c){
+  chosen=c;$('city').value=label(c);sync();
+  try{localStorage.setItem('wx-city',JSON.stringify(c))}catch(e){}
+}
+async function show(c){
+  choose(c);
+  const mine=++run,date=$('date').value;
+  $('matches').textContent='';
+  if(!date){$('out').textContent='Now pick a date.';return}
+  $('out').textContent='Looking through 30 years…';
+  try{
+    const s=await prepared(c,date)||stats(await history(c),date);
+    if(mine!==run)return;
+    if(!s){$('out').textContent='No data for this place.';return}
+    $('out').innerHTML=`<h2></h2>
+    <div class="card"><div class="big">☀️ ${s.sunny}%</div>chance of a sunny day<br><small>Sun for at least half of daylight. Average ${s.sunHours} hours of sun.</small></div>
+    <div class="card"><div class="big">🌧️ ${s.wet}%</div>chance of rain or snow (at least 1 mm)<br><small>Chance of any snowfall: ${s.snow}%</small></div>
+    <div class="card"><div class="big">🌡️ ${s.hi} °C</div>average daytime high<br><small>Average low ${s.lo} °C</small></div>
+    <small>${s.n} years counted</small>`;
+    $('out').querySelector('h2').textContent=`${c.name}, ${c.country||''}`;
+  }catch(e){if(mine===run){$('out').textContent=e.message;$('go').hidden=false;$('hint').hidden=true}}
+}
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  if(chosen&&$('city').value===label(chosen))return show(chosen);
+  const mine=++run;
+  $('out').textContent='Finding city…';$('matches').textContent='';
+  try{
+    const j=await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&name='+encodeURIComponent($('city').value.trim()));
+    if(mine!==run)return;
+    const r=j.results||[];
+    if(!r.length){$('out').textContent='City not found.';return}
+    if(r.length===1)return show(r[0]);
+    $('out').textContent='Which one?';
+    r.forEach(c=>{const b=document.createElement('button');b.textContent=label(c);b.onclick=()=>show(c);$('matches').append(b)});
+  }catch(err){$('out').textContent=err.message}
+};
+$('city').oninput=sync;
+$('date').onchange=()=>{if(chosen&&$('date').value&&$('city').value===label(chosen))show(chosen)};
+try{const c=JSON.parse(localStorage.getItem('wx-city'));if(c){chosen=c;$('city').value=label(c);sync()}}catch(e){}
+</script></body></html>
