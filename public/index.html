@@ -18,6 +18,7 @@ button{border:0;color:#fff;font-weight:700;background:linear-gradient(90deg,#d63
 .card:nth-of-type(1){background:#fff3bf}.card:nth-of-type(2){background:#dbeafe}.card:nth-of-type(3){background:#ffe8cc}
 .big{font-size:44px;font-weight:800}
 small{opacity:.8}
+.when{margin:-8px 0 12px;font-size:1.1rem;font-weight:700}
 </style></head><body>
 <div id="bg" aria-hidden="true"></div>
 <main>
@@ -120,12 +121,13 @@ async function show(c){
     const s=await prepared(c,date)||stats(await history(c),date);
     if(mine!==run)return;
     if(!s){$('out').textContent='No data for this place.';return}
-    $('out').innerHTML=`<h2></h2>
+    $('out').innerHTML=`<h2></h2><p class="when"></p>
     <div class="card"><div class="big">☀️ ${s.sunny}%</div>chance of a sunny day<br><small>Sun for at least half of daylight. Average ${s.sunHours} hours of sun.</small></div>
     <div class="card"><div class="big">🌧️ ${s.wet}%</div>chance of rain or snow (at least 1 mm)<br><small>Chance of any snowfall: ${s.snow}%</small></div>
     <div class="card"><div class="big">🌡️ ${s.hi} °C</div>average daytime high<br><small>Average low ${s.lo} °C</small></div>
     <small>${s.n} years counted</small>`;
     $('out').querySelector('h2').textContent=`${c.name}, ${c.country||''}`;
+    $('out').querySelector('.when').textContent='📅 '+new Date(date+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'long'});
   }catch(e){if(mine===run){$('out').textContent=e.message;$('go').hidden=false;$('hint').hidden=true}}
 }
 $('f').onsubmit=async e=>{
