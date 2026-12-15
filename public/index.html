@@ -21,7 +21,7 @@ button{border:0;color:#fff;font-weight:700;background:linear-gradient(90deg,#d63
 .card:nth-of-type(1){background:#fff3bf}.card:nth-of-type(2){background:#dbeafe}.card:nth-of-type(3){background:#ffe8cc}
 .big{font-size:44px;font-weight:800}
 small{opacity:.8}
-.act{margin-top:8px;padding-top:8px;border-top:1px solid #1d234026;font-weight:700;font-size:.95rem}.act:empty{display:none}
+.act{margin-top:8px;padding-top:8px;border-top:1px solid #1d234026;font-size:.92rem}.act:empty{display:none}
 .when{margin:6px 0 14px;font-size:1.1rem;font-weight:700}
 </style></head><body>
 <div id="bg" aria-hidden="true"></div>
@@ -119,7 +119,7 @@ function choose(c){
 async function actual(c,date,mine,s){
   const acts=[...$('out').querySelectorAll('.act')];
   acts.forEach(a=>a.textContent='Checking what happened…');
-  const put=t=>{if(mine===run)acts.forEach((a,i)=>a.textContent=t[i]||'')};
+  const put=t=>{if(mine===run)acts.forEach((a,i)=>a.innerHTML=t[i]||'')};
   try{
     let v=null;
     try{
@@ -135,10 +135,13 @@ async function actual(c,date,mine,s){
       const d=j.daily;v=['temperature_2m_max','temperature_2m_min','precipitation_sum','snowfall_sum','sunshine_duration','daylight_duration'].map(k=>d[k]&&d[k][0]);
     }
     if(!v||v.some(x=>x==null)){put(Array(3).fill('Actual weather not available yet.'));return}
-    const [hi,lo,p,sn,sh,li]=v,h=Math.round(sh/360)/10,dt=Math.round(hi)-s.hi;
-    put([`Actually: ${li>0&&sh>=li/2?'sunny':'not sunny'} (${h} h of sun)`,
-      `Actually: ${p>=1?(sn>0?'rain or snow':'rain'):'dry'} (${Math.round(p*10)/10} mm)`,
-      `Actually: high ${Math.round(hi)} °C, low ${Math.round(lo)} °C (${dt>0?'+':''}${dt} vs average)`]);
+    const [hi,lo,p,sn,sh,li]=v,h=Math.round(sh/360)/10,sunny=li>0&&sh>=li/2,wet=p>=1,dt=Math.round(hi)-s.hi;
+    const verdict=chance=>chance>=60?'Spot on!':chance>=30?'Not far off!':'A surprise!';
+    const mm=Math.round(p*10)/10,pct=li>0?Math.round(100*sh/li):0;
+    const tmp=x=>String(Math.round(x)).replace('-','−')+' °C';
+    put([`<b>What really happened:</b> the odds were ${s.sunny}% for a sunny day (sun for at least half of daylight), and there ${h===1?'was 1 hour':'were '+h+' hours'} of sun (${pct}% of daylight). <b>${verdict(sunny?s.sunny:100-s.sunny)}</b>`,
+      `<b>What really happened:</b> the odds were ${s.wet}% for rain or snow (at least 1 mm), and ${wet?(sn>0?'it snowed':'it rained')+' '+mm+' mm':'it stayed dry ('+mm+' mm)'}. <b>${verdict(wet?s.wet:100-s.wet)}</b>`,
+      `<b>What really happened:</b> the average daytime high was ${tmp(s.hi)}, and the actual high was ${tmp(hi)}. <b>${Math.abs(dt)<=2?'Spot on!':Math.abs(dt)<=5?'Not far off!':'Quite different!'}</b>`]);
   }catch(e){put(Array(3).fill('Could not load the actual weather.'))}
 }
 async function show(c){
