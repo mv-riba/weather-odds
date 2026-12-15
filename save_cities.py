@@ -3,6 +3,8 @@ City list: GeoNames (CC BY 4.0). Weather: Open-Meteo.com (CC BY 4.0, non-commerc
 import io, json, math, pathlib, time, urllib.error, urllib.request, zipfile
 
 PER_RUN = 6      # two runs a day = 12 cities, about 9,400 of the 10,000 daily calls
+CALLS_PER_CITY = 780   # 30 years of history
+DAILY_BUDGET = 9500    # stay under Open-Meteo's 10,000 a day; save_actuals.py uses 1 call per saved city
 PAUSE = 80       # seconds between cities, for the per-minute limit
 OUT = pathlib.Path('data')
 VARS = ('temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,'
@@ -49,8 +51,10 @@ def main():
     index = json.loads(index_file.read_text()) if index_file.exists() else []
     done = {c['id'] for c in index}
     saved = 0
+    per_run = max(0, min(PER_RUN, (DAILY_BUDGET - len(index)) // (2 * CALLS_PER_CITY)))
+    print('saving up to', per_run, 'cities this run')
     for city in biggest_cities():
-        if saved == PER_RUN:
+        if saved >= per_run:
             break
         if city['id'] in done:
             continue

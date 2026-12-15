@@ -21,6 +21,7 @@ button{border:0;color:#fff;font-weight:700;background:linear-gradient(90deg,#d63
 .card:nth-of-type(1){background:#fff3bf}.card:nth-of-type(2){background:#dbeafe}.card:nth-of-type(3){background:#ffe8cc}
 .big{font-size:44px;font-weight:800}
 small{opacity:.8}
+.act{margin-top:8px;padding-top:8px;border-top:1px solid #1d234026;font-weight:700;font-size:.95rem}.act:empty{display:none}
 .when{margin:6px 0 14px;font-size:1.1rem;font-weight:700}
 </style></head><body>
 <div id="bg" aria-hidden="true"></div>
@@ -114,6 +115,32 @@ function choose(c){
   chosen=c;$('city').value=label(c);sync();
   try{localStorage.setItem('wx-city',JSON.stringify(c))}catch(e){}
 }
+// what actually happened, for dates that have passed
+async function actual(c,date,mine,s){
+  const acts=[...$('out').querySelectorAll('.act')];
+  acts.forEach(a=>a.textContent='Checking what happened…');
+  const put=t=>{if(mine===run)acts.forEach((a,i)=>a.textContent=t[i]||'')};
+  try{
+    let v=null;
+    try{
+      index=index||fetch('cities/index.json').then(r=>r.ok?r.json():[]);
+      const dist=x=>Math.hypot(x.lat-c.latitude,x.lon-c.longitude);
+      const hit=(await index).filter(x=>dist(x)<0.1).sort((a,b)=>dist(a)-dist(b))[0];
+      if(hit){const r=await fetch('cities/actuals/'+hit.id+'.json');if(r.ok)v=(await r.json())[date]}
+    }catch(e){}
+    if(!v){
+      const old=(Date.now()-new Date(date+'T12:00'))/864e5>7;
+      const base=old?'https://archive-api.open-meteo.com/v1/archive':'https://api.open-meteo.com/v1/forecast';
+      const j=await getJSON(`${base}?latitude=${c.latitude}&longitude=${c.longitude}&start_date=${date}&end_date=${date}&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,sunshine_duration,daylight_duration`);
+      const d=j.daily;v=['temperature_2m_max','temperature_2m_min','precipitation_sum','snowfall_sum','sunshine_duration','daylight_duration'].map(k=>d[k]&&d[k][0]);
+    }
+    if(!v||v.some(x=>x==null)){put(Array(3).fill('Actual weather not available yet.'));return}
+    const [hi,lo,p,sn,sh,li]=v,h=Math.round(sh/360)/10,dt=Math.round(hi)-s.hi;
+    put([`Actually: ${li>0&&sh>=li/2?'sunny':'not sunny'} (${h} h of sun)`,
+      `Actually: ${p>=1?(sn>0?'rain or snow':'rain'):'dry'} (${Math.round(p*10)/10} mm)`,
+      `Actually: high ${Math.round(hi)} °C, low ${Math.round(lo)} °C (${dt>0?'+':''}${dt} vs average)`]);
+  }catch(e){put(Array(3).fill('Could not load the actual weather.'))}
+}
 async function show(c){
   choose(c);
   const mine=++run,date=$('date').value;
@@ -125,12 +152,13 @@ async function show(c){
     if(mine!==run)return;
     if(!s){$('out').textContent='No data for this place.';return}
     $('out').innerHTML=`<h2></h2><p class="when"></p>
-    <div class="card"><div class="big">☀️ ${s.sunny}%</div>chance of a sunny day<br><small>Sun for at least half of daylight. Average ${s.sunHours} hours of sun.</small></div>
-    <div class="card"><div class="big">🌧️ ${s.wet}%</div>chance of rain or snow (at least 1 mm)<br><small>Chance of any snowfall: ${s.snow}%</small></div>
-    <div class="card"><div class="big">🌡️ ${s.hi} °C</div>average daytime high<br><small>Average low ${s.lo} °C</small></div>
+    <div class="card"><div class="big">☀️ ${s.sunny}%</div>chance of a sunny day<br><small>Sun for at least half of daylight. Average ${s.sunHours} hours of sun.</small><div class="act"></div></div>
+    <div class="card"><div class="big">🌧️ ${s.wet}%</div>chance of rain or snow (at least 1 mm)<br><small>Chance of any snowfall: ${s.snow}%</small><div class="act"></div></div>
+    <div class="card"><div class="big">🌡️ ${s.hi} °C</div>average daytime high<br><small>Average low ${s.lo} °C</small><div class="act"></div></div>
     <small>${s.n} years counted</small>`;
     $('out').querySelector('h2').textContent=`${c.name}, ${c.country||''}`;
     $('out').querySelector('.when').textContent='📅 '+new Date(date+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'long'});
+    if(date<new Date().toLocaleDateString('sv-SE'))actual(c,date,mine,s);
   }catch(e){if(mine===run){$('out').textContent=e.message;$('go').hidden=false;$('hint').hidden=true}}
 }
 $('f').onsubmit=async e=>{
