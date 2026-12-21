@@ -14,6 +14,23 @@ def get(url):
     with urllib.request.urlopen(url, timeout=90) as r:
         return r.read()
 
+def fetch_daily(url, attempts=4):
+    """Fetch one city's history. Temporary server errors (5xx) and network errors are retried
+    after a wait; returns None if it still fails. A 429 (limit reached) is raised straight away."""
+    for attempt in range(attempts):
+        try:
+            return json.loads(get(url))['daily']
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+            err = e
+        except OSError as e:
+            err = e
+        print('attempt', attempt + 1, 'failed:', err)
+        if attempt < attempts - 1:
+            time.sleep(30 * (attempt + 1))
+    return None
+
 def biggest_cities():
     z = zipfile.ZipFile(io.BytesIO(get('https://download.geonames.org/export/dump/cities15000.zip')))
     rows = [l.split('\t') for l in z.read('cities15000.txt').decode().splitlines()]
@@ -63,12 +80,15 @@ def main():
         url = ('https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}'
                '&start_date=1996-01-01&end_date=2025-12-31&timezone=auto&daily=').format(**city) + VARS
         try:
-            daily = json.loads(get(url))['daily']
+            daily = fetch_daily(url)
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 print('Limit reached, carrying on next run')
                 break
             raise
+        if daily is None:
+            print('Open-Meteo is having trouble, carrying on next run')
+            break
         (OUT / 'stats' / f"{city['id']}.json").write_text(json.dumps(odds(daily), separators=(',', ':')))
         index.append(city)
         index_file.write_text(json.dumps(index, ensure_ascii=False))
